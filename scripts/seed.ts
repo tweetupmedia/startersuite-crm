@@ -2,11 +2,13 @@
  * Seeds two demo tenants with realistic, deterministic data.
  *   npm run db:seed
  * Runs as the admin role (bypasses RLS) and wipes existing tenant data first.
+ *   npm run db:seed -- --if-empty   only seed when no organizations exist (used by Vercel builds)
  */
 import "dotenv/config";
 import postgres from "postgres";
+import { adminDatabaseUrl } from "../src/db/urls";
 
-const sql = postgres(process.env.DATABASE_ADMIN_URL!, { onnotice: () => {} });
+const sql = postgres(adminDatabaseUrl(), { onnotice: () => {} });
 
 // Deterministic PRNG so every seed produces the same dataset.
 let seed = 42;
@@ -292,6 +294,17 @@ async function seedOrg(tx: postgres.TransactionSql, org: Org) {
 }
 
 async function main() {
+  // FORCE row-level security means only superusers / BYPASSRLS roles can see or write
+  // across tenants. Without that, the emptiness check below would wrongly read 0.
+  const [{ bypass }] = await sql<{ bypass: boolean }[]>`select rolsuper or rolbypassrls as bypass from pg_roles where rolname = current_user`;
+  if (!bypass) throw new Error(`Seeding needs a superuser or BYPASSRLS role; "${new URL(adminDatabaseUrl()).username}" is neither.`);
+  if (process.argv.includes("--if-empty")) {
+    const [{ n }] = await sql<{ n: number }[]>`select count(*)::int as n from organizations`;
+    if (n > 0) {
+      console.log(`Skipping seed: ${n} organization(s) already exist.`);
+      return;
+    }
+  }
   await sql.begin(async (tx) => {
     await tx`truncate organizations cascade`;
     for (const org of ORGS) {
