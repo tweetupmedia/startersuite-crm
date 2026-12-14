@@ -17,13 +17,18 @@
  *   --snapshot-out <file>  write the fetched snapshot to disk (contains personal data: keep it private)
  *   --limit <n>            only fetch the first n records of each type (for trial runs)
  *   --dry-run              build the plan and print counts, write nothing to the database
+ *   --if-configured        build-time mode (vercel-build): run only when APOLLO_API_KEY and
+ *                          APOLLO_IMPORT_ORG_SLUG are set, and never fail the build
  *
- * Uses DATABASE_ADMIN_URL (owner role) like the seed script. Note: `npm run db:seed`
+ * Env: APOLLO_IMPORT_ORG_SLUG / APOLLO_IMPORT_ORG_NAME stand in for --org-slug / --org-name.
+ *
+ * Uses the owner connection (DATABASE_ADMIN_URL, or DATABASE_URL_UNPOOLED on Vercel + Neon) like the seed script. Note: `npm run db:seed`
  * truncates every tenant, including imported ones; re-run this import after reseeding.
  */
 import "dotenv/config";
 import { readFile, writeFile } from "node:fs/promises";
 import postgres from "postgres";
+import { adminDatabaseUrl } from "../src/db/urls";
 import { buildImportPlan, type ApolloSnapshot, type ImportPlan } from "../src/lib/import/apollo";
 
 // ---------------------------------------------------------------------------
@@ -35,8 +40,9 @@ const opt = (name: string) => {
   const i = argv.indexOf(`--${name}`);
   return i >= 0 ? argv[i + 1] : undefined;
 };
-const orgSlug = opt("org-slug");
-const orgName = opt("org-name") ?? orgSlug;
+const ifConfigured = flag("if-configured");
+const orgSlug = opt("org-slug") ?? process.env.APOLLO_IMPORT_ORG_SLUG;
+const orgName = opt("org-name") ?? process.env.APOLLO_IMPORT_ORG_NAME ?? orgSlug;
 const fromFile = opt("from");
 const snapshotOut = opt("snapshot-out");
 const limit = opt("limit") ? Number(opt("limit")) : Infinity;
@@ -240,6 +246,10 @@ async function writePlan(sql: postgres.Sql, plan: ImportPlan, slug: string, name
 
 // ---------------------------------------------------------------------------
 async function main() {
+  if (ifConfigured && (!process.env.APOLLO_API_KEY || !orgSlug)) {
+    console.log("Apollo import skipped (set APOLLO_API_KEY and APOLLO_IMPORT_ORG_SLUG to enable).");
+    return;
+  }
   if (!dryRun && !orgSlug) throw new Error("--org-slug is required (or use --dry-run).");
   const snap: ApolloSnapshot = fromFile ? JSON.parse(await readFile(fromFile, "utf8")) : await fetchSnapshot();
   if (snapshotOut) {
@@ -254,9 +264,7 @@ async function main() {
     if (plan.warnings.length > 20) console.log(`  ... and ${plan.warnings.length - 20} more`);
   }
   if (dryRun) return;
-  const url = process.env.DATABASE_ADMIN_URL;
-  if (!url) throw new Error("DATABASE_ADMIN_URL is not set.");
-  const sql = postgres(url, { onnotice: () => {}, max: 1 });
+  const sql = postgres(adminDatabaseUrl(), { onnotice: () => {}, max: 1 });
   try {
     const c = await writePlan(sql, plan, orgSlug!, orgName!);
     console.log(`Imported into "${orgName}" (${orgSlug}):`);
@@ -267,6 +275,7 @@ async function main() {
 }
 
 main().catch((e) => {
-  console.error(e instanceof Error ? e.message : e);
-  process.exit(1);
+  console.error(`Apollo import failed: ${e instanceof Error ? e.message : e}`);
+  // In build mode a failed import must not take the whole deploy down; the app still works without it.
+  process.exit(ifConfigured ? 0 : 1);
 });

@@ -9,10 +9,10 @@ import "dotenv/config";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
+import { adminDatabaseUrl, appDatabaseUrl } from "../src/db/urls";
 
-const adminUrl = process.env.DATABASE_ADMIN_URL;
-const appUrl = process.env.DATABASE_URL;
-if (!adminUrl || !appUrl) throw new Error("DATABASE_ADMIN_URL and DATABASE_URL must be set (see .env.example)");
+const adminUrl = adminDatabaseUrl();
+const appUrl = appDatabaseUrl();
 
 const sql = postgres(adminUrl, { onnotice: () => {} });
 const dir = path.join(process.cwd(), "db", "migrations");
@@ -45,9 +45,13 @@ async function main() {
   const pw = password.replaceAll("'", "''");
   await sql.unsafe(
     exists.length
-      ? `alter role ${role} with login nosuperuser nobypassrls password '${pw}'`
+      ? `alter role ${role} with login password '${pw}'`
       : `create role ${role} with login nosuperuser nobypassrls password '${pw}'`,
   );
+  // Changing SUPERUSER needs a superuser, which hosted owners (e.g. Neon) are not,
+  // so instead of re-asserting the attributes on an existing role we verify them.
+  const [attrs] = await sql`select rolsuper or rolbypassrls as unsafe from pg_roles where rolname = ${role}`;
+  if (attrs.unsafe) throw new Error(`App role "${role}" can bypass RLS; recreate it as NOSUPERUSER NOBYPASSRLS`);
   await sql.unsafe(`
     grant usage on schema public to ${role};
     grant select, insert, update, delete on all tables in schema public to ${role};

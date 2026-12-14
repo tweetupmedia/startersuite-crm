@@ -12,7 +12,8 @@
     "db:seed": "tsx scripts/seed.ts",
     "db:reset": "tsx scripts/migrate.ts --reset && tsx scripts/seed.ts",
     "import:apollo": "tsx scripts/import-apollo.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "vercel-build": "tsx scripts/migrate.ts && tsx scripts/seed.ts --if-empty && tsx scripts/import-apollo.ts --if-configured && next build"
   },
   "dependencies": {
     "@tanstack/react-table": "^8.21.3",

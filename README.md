@@ -51,6 +51,8 @@ npm run import:apollo -- --from apollo-snapshot.json --org-slug acme            
 | Deal (name, amount, stage, close date, contact roles) | Opportunity; won/closed flags win, then stage name, then probability |
 | Stage names, lists, email status, state, company name, every Apollo custom field | JSONB custom fields prefixed `apollo_`, with definitions created automatically |
 
+On Vercel, `vercel-build` runs the import after migrations whenever `APOLLO_API_KEY` and `APOLLO_IMPORT_ORG_SLUG` (plus optional `APOLLO_IMPORT_ORG_NAME`) are set, so each deploy refreshes the tenant. A failed import is logged and does not fail the build. Real contact data should only go on a deployment that has Vercel Authentication or password protection turned on, because the demo has no login.
+
 Duplicate domains or emails (unique per tenant) are imported without the duplicate value and reported as warnings. `--snapshot-out` saves the raw Apollo data; it contains personal data, so it is git-ignored. `npm run db:seed` truncates every tenant, so re-run the import after reseeding.
 
 ## Architecture
@@ -109,3 +111,9 @@ These are in the product brief and the schema leaves room for them; they need ex
 - Two-way Gmail/Outlook and calendar sync (emails are logged, not sent)
 - Webhook/API layer for lead capture forms and a configurable workflow builder (one stage-change rule ships as a trigger)
 - Quotes, Forecasts and Calendar tabs; custom objects (custom fields are supported)
+
+## Deploying to Vercel (live demo)
+
+1. Create a Vercel project from this repo and add a Neon Postgres database from the Vercel Marketplace (Storage tab). It injects `DATABASE_URL` and `DATABASE_URL_UNPOOLED`.
+2. Add env vars `APP_DB_PASSWORD` (random) and `SESSION_SECRET` (random).
+3. Deploy. The `vercel-build` script runs migrations (creating the RLS-restricted `crm_app` role), seeds the demo tenants only if the database is empty, then builds Next.js.
