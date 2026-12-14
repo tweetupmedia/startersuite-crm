@@ -3,13 +3,13 @@ import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { sql } from "drizzle-orm";
 import * as schema from "./schema";
+import { appDatabaseUrl, isPooled } from "./urls";
 
 const globalForDb = globalThis as unknown as { __crmPg?: ReturnType<typeof postgres> };
 
 function makeClient() {
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL is not set (see .env.example)");
-  return postgres(url, { max: 10, onnotice: () => {} });
+  const url = appDatabaseUrl();
+  return postgres(url, { max: 10, onnotice: () => {}, prepare: !isPooled(url) });
 }
 
 // Reuse one pool across hot reloads in development.

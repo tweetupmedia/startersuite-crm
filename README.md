@@ -90,3 +90,9 @@ These are in the product brief and the schema leaves room for them; they need ex
 - Two-way Gmail/Outlook and calendar sync (emails are logged, not sent)
 - Webhook/API layer for lead capture forms and a configurable workflow builder (one stage-change rule ships as a trigger)
 - Quotes, Forecasts and Calendar tabs; custom objects (custom fields are supported)
+
+## Deploying to Vercel (live demo)
+
+1. Create a Vercel project from this repo and add a Neon Postgres database from the Vercel Marketplace (Storage tab). It injects `DATABASE_URL` and `DATABASE_URL_UNPOOLED`.
+2. Add env vars `APP_DB_PASSWORD` (random) and `SESSION_SECRET` (random).
+3. Deploy. The `vercel-build` script runs migrations (creating the RLS-restricted `crm_app` role), seeds the demo tenants only if the database is empty, then builds Next.js.
