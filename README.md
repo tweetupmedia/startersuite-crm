@@ -34,6 +34,27 @@ The demo has no login. Use the user menu in the top-right to switch between seed
 | `npm test` | Filter compiler + validation unit tests, and RLS / trigger integration tests |
 | `npm run lint` | Type-check |
 
+## Importing from Apollo.io
+
+`npm run import:apollo` loads an Apollo workspace's saved accounts, contacts and deals into a tenant (created if missing). It only calls Apollo endpoints that cost 0 credits, and re-running it updates records in place, matched on the Apollo id.
+
+```bash
+APOLLO_API_KEY=... npm run import:apollo -- --org-slug acme --org-name "Acme" --dry-run   # preview counts
+APOLLO_API_KEY=... npm run import:apollo -- --org-slug acme --org-name "Acme"
+npm run import:apollo -- --from apollo-snapshot.json --org-slug acme                      # replay a saved snapshot
+```
+
+| Apollo | CRM |
+| --- | --- |
+| Account (name, domain, owner, created) | Account; stage Current Client becomes type Customer, everything else Prospect |
+| Contact (name, title, email, phones, LinkedIn, city, country) | Contact linked to its account; stage maps to lifecycle (Interested to SQL, Replied to MQL, else Lead; Customer if the account is a client) |
+| Deal (name, amount, stage, close date, contact roles) | Opportunity; won/closed flags win, then stage name, then probability |
+| Stage names, lists, email status, state, company name, every Apollo custom field | JSONB custom fields prefixed `apollo_`, with definitions created automatically |
+
+On Vercel, `vercel-build` runs the import after migrations whenever `APOLLO_API_KEY` and `APOLLO_IMPORT_ORG_SLUG` (plus optional `APOLLO_IMPORT_ORG_NAME`) are set, so each deploy refreshes the tenant. A failed import is logged and does not fail the build. Real contact data should only go on a deployment that has Vercel Authentication or password protection turned on, because the demo has no login.
+
+Duplicate domains or emails (unique per tenant) are imported without the duplicate value and reported as warnings. `--snapshot-out` saves the raw Apollo data; it contains personal data, so it is git-ignored. `npm run db:seed` truncates every tenant, so re-run the import after reseeding.
+
 ## Architecture
 
 ### Multi-tenancy
