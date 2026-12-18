@@ -5,12 +5,12 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { createColumnHelper, flexRender, getCoreRowModel, useReactTable, type RowSelectionState } from "@tanstack/react-table";
 import {
-  ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Columns3, Filter, Pin, Plus, Search, Trash2, Upload, UserRound, X, RotateCcw, Save,
+  ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Columns3, Filter, Pin, Plus, Search, Trash2, Upload, UserRound, X, RotateCcw, Save, Megaphone, LayoutGrid,
 } from "lucide-react";
 import type { CrmObject, ViewFilter, ViewSort } from "@/db/schema";
 import { OBJECTS, type FieldDef } from "@/lib/objects";
 import { describeFilter, encodeFilters } from "@/lib/filters";
-import { bulkUpdateAction, deleteRecordsAction, deleteViewAction } from "@/app/actions";
+import { addToCampaignAction, bulkUpdateAction, deleteRecordsAction, deleteViewAction } from "@/app/actions";
 import { Button, EmptyState, Select } from "@/components/ui";
 import { FieldValue, type UserOption } from "@/components/records/FieldValue";
 import { NewRecordModal } from "@/components/records/NewRecordModal";
@@ -31,6 +31,10 @@ type Row = Record<string, unknown> & { id: string; name: string };
 export function ListView(props: {
   objectKey: CrmObject; fields: FieldDef[]; users: UserOption[]; views: ViewSummary[]; current: ViewSummary; modified: boolean;
   rows: Row[]; total: number; page: number; pageSize: number; q: string; error: string | null;
+  /** Leads and contacts can be added to campaigns. */
+  campaigns?: { id: string; name: string }[];
+  addTo?: string | null;
+  boardHref?: string;
 }) {
   const { objectKey, fields, users, views, current, rows, total, page, pageSize } = props;
   const obj = OBJECTS[objectKey];
@@ -126,6 +130,19 @@ export function ListView(props: {
   const others = views.filter((v) => !v.pinned);
   const hasOwner = obj.fields.some((f) => f.key === "ownerId");
 
+  const canCampaign = !!props.campaigns;
+  const addToCampaign = props.campaigns?.find((c) => c.id === props.addTo) ?? null;
+  const addAllMatching = (campaign: { id: string; name: string }) =>
+    bulk(async () => {
+      const r = await addToCampaignAction(objectKey, campaign.id, { filters: current.filters, logic: current.logic, q: props.q });
+      return r.ok ? { ok: true, count: r.added } : r;
+    }, `Added everyone in this view to ${campaign.name} (people already in it were skipped).`);
+  const addSelected = (campaign: { id: string; name: string }) =>
+    bulk(async () => {
+      const r = await addToCampaignAction(objectKey, campaign.id, { ids: selectedIds });
+      return r.ok ? { ok: true, count: r.added } : r;
+    }, `Added ${selectedIds.length} to ${campaign.name}.`);
+
   const bulk = (fn: () => Promise<{ ok: boolean; error?: string; count?: number }>, done: string) =>
     start(async () => {
       const r = await fn();
@@ -175,6 +192,7 @@ export function ListView(props: {
               start(async () => { await deleteViewAction(objectKey, current.id); router.push(pathname); });
             }}><Trash2 size={13} />Delete view</Button>
           )}
+          {props.boardHref && <Link href={props.boardHref} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-[13px] font-medium text-slate-700 shadow-sm hover:bg-slate-50"><LayoutGrid size={14} />Board</Link>}
           <Button onClick={() => setShowImport(true)}><Upload size={14} />Import</Button>
           <Button variant="primary" onClick={() => setShowNew(true)}><Plus size={14} />New</Button>
         </div>
@@ -210,6 +228,15 @@ export function ListView(props: {
       )}
       {props.error && <div className="rounded-md bg-rose-50 px-3 py-2 text-[13px] text-rose-700">Filter problem: {props.error}</div>}
 
+      {addToCampaign && (
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-pink-200 bg-pink-50 px-3 py-1.5 text-[13px] text-pink-900">
+          <Megaphone size={14} />
+          <span>Adding {obj.plural.toLowerCase()} to <Link href={`/campaigns/${addToCampaign.id}`} className="font-medium underline">{addToCampaign.name}</Link>. Filter this list, then select rows or add everyone in the view.</span>
+          <Button size="sm" disabled={pending || total === 0} onClick={() => addAllMatching(addToCampaign)}>Add all {total.toLocaleString()}</Button>
+          <button className="ml-auto text-xs underline" onClick={() => navigate({ addTo: null }, true)}>Done</button>
+        </div>
+      )}
+
       {/* Bulk actions */}
       {selectedIds.length > 0 && (
         <div className="flex items-center gap-3 rounded-md border border-brand-200 bg-brand-50 px-3 py-1.5 text-[13px]">
@@ -226,6 +253,20 @@ export function ListView(props: {
               </Select>
             </label>
           )}
+          {canCampaign && (addToCampaign ? (
+            <Button size="sm" variant="primary" disabled={pending} onClick={() => addSelected(addToCampaign)}><Megaphone size={13} />Add to {addToCampaign.name}</Button>
+          ) : (
+            <label className="flex items-center gap-1.5">
+              <Megaphone size={14} className="text-brand-700" />
+              <Select className="h-7 w-52" value="" onChange={(e) => {
+                const c = props.campaigns!.find((x) => x.id === e.target.value);
+                if (c) addSelected(c);
+              }}>
+                <option value="">Add to campaign…</option>
+                {props.campaigns!.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </Select>
+            </label>
+          ))}
           <Button size="sm" variant="danger" onClick={() => {
             if (confirm(`Delete ${selectedIds.length} ${obj.plural.toLowerCase()}? This cannot be undone.`))
               bulk(() => deleteRecordsAction(objectKey, selectedIds), `Deleted ${selectedIds.length} records.`);

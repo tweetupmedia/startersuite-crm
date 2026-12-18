@@ -162,10 +162,10 @@ export async function convertLead(
     const closeDate = opts.closeDate ?? new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
     const [opp] = await tx.execute<{ id: string }>(sql`
       insert into opportunities (organization_id, account_id, primary_contact_id, name, stage, amount, close_date, lead_source, type, owner_id, created_by,
-                                 price_book_id)
+                                 price_book_id, campaign_id)
       values (app_current_org(), ${accountId}::uuid, ${contact.id}::uuid, ${opts.opportunityName || `${lead.company} - New Business`},
               'discovery', ${opts.amount ?? 0}, ${closeDate}::date, ${lead.source}, 'New Business', ${owner}::uuid, ${userId}::uuid,
-              (select id from price_books where is_standard limit 1))
+              (select id from price_books where is_standard limit 1), ${lead.campaign_id}::uuid)
       returning id`);
     opportunityId = opp.id;
   }

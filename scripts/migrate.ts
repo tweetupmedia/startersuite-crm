@@ -58,6 +58,7 @@ async function main() {
     revoke all on schema_migrations from ${role};
     grant usage, select on all sequences in schema public to ${role};
     grant execute on function auth_directory() to ${role};
+    grant execute on function capture_org(text) to ${role};
   `);
   console.log(`Migrations complete. App role "${role}" is RLS-restricted.`);
 }
