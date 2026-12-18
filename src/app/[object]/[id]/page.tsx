@@ -12,8 +12,11 @@ import { Timeline } from "@/components/record/Timeline";
 import { RelatedLists } from "@/components/record/RelatedLists";
 import { LineItemsCard } from "@/components/record/LineItemsCard";
 import { PriceBookEntriesCard } from "@/components/record/PriceBookEntriesCard";
+import { CampaignMembersCard, MembershipsCard } from "@/components/campaign/CampaignMembersCard";
+import { getCampaignMembers, getMembershipsFor } from "@/lib/data/campaigns";
 
 type Params = Promise<{ object: string; id: string }>;
+type Search = Promise<Record<string, string | string[] | undefined>>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { object, id } = await params;
@@ -24,8 +27,10 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return { title: rec ? `${rec.name} | ${obj.label}` : obj.label };
 }
 
-export default async function RecordPage({ params }: { params: Params }) {
+export default async function RecordPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const { object, id } = await params;
+  const sp = await searchParams;
+  const memberFilter = typeof sp.members === "string" ? sp.members : null;
   const obj = objectBySlug(object);
   if (!obj) notFound();
   const session = await getSession();
@@ -43,6 +48,8 @@ export default async function RecordPage({ params }: { params: Params }) {
       entriesForOpp: obj.key === "opportunity" ? await getAvailableEntries(tx, id) : null,
       bookEntries: obj.key === "price_book" ? await getPriceBookEntries(tx, { priceBookId: id })
         : obj.key === "product" ? await getPriceBookEntries(tx, { productId: id }) : null,
+      members: obj.key === "campaign" ? await getCampaignMembers(tx, id, { status: memberFilter ?? undefined }) : null,
+      memberships: obj.key === "lead" || obj.key === "contact" ? await getMembershipsFor(tx, obj.key, id) : null,
       options: obj.key === "price_book" ? await listOptions(tx, "products") : obj.key === "product" ? await listOptions(tx, "price_books") : null,
     };
     // Related-list create forms need the child objects' fields (including custom fields).
@@ -64,7 +71,9 @@ export default async function RecordPage({ params }: { params: Params }) {
       <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)] xl:grid-cols-[minmax(280px,340px)_minmax(0,1fr)_minmax(280px,360px)]">
         <PropertiesPanel objectKey={obj.key} record={record} fields={fields} users={userOptions} />
         <div className="space-y-4">
-          {obj.activityCol ? (
+          {extra.members ? (
+            <CampaignMembersCard campaignId={record.id} members={extra.members.members} stats={extra.members.stats} status={memberFilter} />
+          ) : obj.activityCol ? (
             <Timeline objectKey={obj.key} recordId={record.id} items={timeline} rollup={obj.key === "account"} />
           ) : (
             <div className="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-[13px] text-slate-500">
@@ -79,6 +88,7 @@ export default async function RecordPage({ params }: { params: Params }) {
           {extra.bookEntries && extra.options && (
             <PriceBookEntriesCard mode={obj.key === "price_book" ? "book" : "product"} recordId={record.id} entries={extra.bookEntries} options={extra.options} />
           )}
+          {extra.memberships && <MembershipsCard memberships={extra.memberships} />}
           <RelatedLists blocks={related} parentId={record.id} parentName={record.name} users={userOptions} fieldsByObject={relatedFields} />
         </div>
       </div>

@@ -9,6 +9,7 @@ import { BUILTIN_VIEWS, decodeFilters } from "@/lib/filters";
 import { getFields, listRecords, listUsers } from "@/lib/data/records";
 import { FilterError } from "@/lib/query/compile";
 import { ListView, type ViewSummary } from "@/components/list/ListView";
+import { listCampaignOptions } from "@/lib/data/campaigns";
 
 type Params = Promise<{ object: string }>;
 type Search = Promise<Record<string, string | string[] | undefined>>;
@@ -68,6 +69,7 @@ export default async function ObjectListPage({ params, searchParams }: { params:
       else throw e;
     }
 
+    const campaigns = obj.key === "lead" || obj.key === "contact" ? await listCampaignOptions(tx) : undefined;
     const modified = urlFilters !== null || !!one("logic") || !!urlCols?.length || !!one("sort");
     return (
       <ListView
@@ -83,6 +85,9 @@ export default async function ObjectListPage({ params, searchParams }: { params:
         pageSize={result.pageSize}
         q={q}
         error={error}
+        campaigns={campaigns}
+        addTo={one("addTo") ?? null}
+        boardHref={obj.key === "opportunity" ? "/pipeline" : obj.key === "lead" ? "/pipeline/leads" : undefined}
       />
     );
   });

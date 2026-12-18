@@ -14,7 +14,7 @@ export default async function FieldsPage() {
   return (
     <div className="space-y-4 p-5">
       <div>
-        <p className="text-xs font-medium text-slate-500">Setup</p>
+        <p className="text-xs font-medium text-slate-500">Setup · <a href="/settings/capture" className="text-brand-700 hover:underline">Lead capture</a></p>
         <h1 className="text-lg font-semibold">Custom fields</h1>
         <p className="max-w-2xl text-xs text-slate-500">
           Add properties to any object without a schema migration. Values live in each record&apos;s <code>custom_fields</code> JSONB column and are

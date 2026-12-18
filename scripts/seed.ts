@@ -226,6 +226,52 @@ async function seedOrg(tx: postgres.TransactionSql, org: Org) {
     leadIds.push({ id, owner });
   }
 
+  // Campaigns: outreach lists of contacts, plus inbound leads and deals attributed to them.
+  const campaignDefs = [
+    { name: "Q4 Founder Cold Email", channel: "Cold Email", status: "active", start: -45, end: 15, budget: 1800, cost: 1500, outbound: true },
+    { name: "LinkedIn Ops Leaders Push", channel: "LinkedIn", status: "active", start: -30, end: 30, budget: 2500, cost: null, outbound: true },
+    { name: "Scaling Teams Webinar", channel: "Webinar", status: "completed", start: -80, end: -60, budget: 4000, cost: 3600, outbound: false },
+    { name: "Google Search: CRM for startups", channel: "Paid Ads", status: "active", start: -120, end: null, budget: 9000, cost: 7200, outbound: false },
+    { name: "SaaStr Booth", channel: "Event", status: "completed", start: -200, end: -197, budget: 12000, cost: 13500, outbound: false },
+    { name: "Partner Referral Program", channel: "Partner", status: "planned", start: 10, end: 100, budget: 3000, cost: null, outbound: false },
+  ].slice(0, Math.max(3, Math.round(6 * org.scale)));
+  const campaigns: { id: string; outbound: boolean; active: boolean }[] = [];
+  for (const c of campaignDefs) {
+    const [{ id }] = await tx`insert into campaigns (organization_id, name, channel, status, start_date, end_date, budget, actual_cost, expected_revenue,
+        description, owner_id, created_by, created_at)
+      values (${orgId}, ${c.name}, ${c.channel}, ${c.status}, ${isoDate(daysFromNow(c.start))}, ${c.end == null ? null : isoDate(daysFromNow(c.end))},
+        ${c.budget}, ${c.cost}, ${c.budget * 6}, ${`${c.channel} campaign run by the growth team.`}, ${users[0]}, ${users[0]}, ${daysFromNow(Math.min(c.start, 0) - 5)})
+      returning id`;
+    campaigns.push({ id, outbound: c.outbound, active: c.status !== "planned" });
+  }
+  const live = campaigns.filter((c) => c.active);
+  // Inbound leads attributed to a campaign (the trigger also makes them members).
+  for (const lead of leadIds) {
+    if (!chance(0.55)) continue;
+    await tx`update leads set campaign_id = ${pick(live).id} where id = ${lead.id}`;
+  }
+  // Some attributed leads converted into the deals they produced.
+  const attributed = await tx<{ id: string; campaign_id: string; created_at: Date }[]>`
+    select id, campaign_id, created_at from leads where organization_id = ${orgId} and campaign_id is not null and status in ('qualified', 'working')`;
+  const freshOpps = opps.filter((o) => !o.account.contacts.length || chance(0.8));
+  for (const l of attributed) {
+    if (!chance(0.5) || !freshOpps.length) continue;
+    const opp = freshOpps.splice(Math.floor(rand() * freshOpps.length), 1)[0];
+    await tx`update opportunities set campaign_id = ${l.campaign_id} where id = ${opp.id}`;
+    await tx`update leads set status = 'converted', converted_at = ${l.created_at}::timestamptz + interval '5 days',
+               converted_account_id = ${opp.account.id}, converted_opportunity_id = ${opp.id} where id = ${l.id}`;
+  }
+  // Outbound outreach to contacts.
+  const allContacts = accounts.flatMap((a) => a.contacts);
+  for (const c of live.filter((x) => x.outbound)) {
+    for (const contactId of allContacts.filter(() => chance(0.4))) {
+      await tx`insert into campaign_members (organization_id, campaign_id, contact_id, status, created_at)
+        values (${orgId}, ${c.id}, ${contactId},
+          ${pick(["targeted", "sent", "sent", "sent", "opened", "opened", "replied", "meeting", "unsubscribed", "bounced"])},
+          ${daysFromNow(-int(0, 30))})`;
+    }
+  }
+
   // Cases.
   const nCases = Math.round(24 * org.scale);
   for (let i = 0; i < nCases; i++) {
@@ -283,6 +329,7 @@ async function seedOrg(tx: postgres.TransactionSql, org: Org) {
     ["account", "Customers", "shared", null, [{ field: "type", op: "eq", value: "customer" }], true],
     ["account", "Series A+ Prospects", "shared", null, [{ field: "type", op: "eq", value: "prospect" }, { field: "cf.funding_stage", op: "in", value: ["Series A", "Series B", "Series C+"] }], false],
     ["case", "Open Escalations", "shared", null, [{ field: "status", op: "eq", value: "escalated" }], true],
+    ["campaign", "Running Now", "shared", null, [{ field: "status", op: "eq", value: "active" }], true],
     ["contact", "Champions", "personal", users[0], [{ field: "cf.persona", op: "eq", value: "Champion" }], false],
   ] as const;
   for (const [obj, name, vis, ownerId, filters, pinned] of views) {

@@ -10,7 +10,8 @@ import { OBJECTS } from "@/lib/objects";
 import { insertRecord, updateRecord, deleteRecords, friendlyDbError } from "@/lib/data/mutations";
 import { getFields, lookupRecords } from "@/lib/data/records";
 import { addLineItem, convertLead, createActivity, removeLineItem, upsertPriceBookEntry, type NewActivity } from "@/lib/data/domain";
-import { compileWhere } from "@/lib/query/compile";
+import { compileSearch, compileWhere } from "@/lib/query/compile";
+import { addCampaignMembers, removeMembers, setMemberStatus, MEMBER_STATUS_VALUES, type MemberStatus } from "@/lib/data/campaigns";
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string; fieldErrors?: Record<string, string> };
 
@@ -276,5 +277,60 @@ export async function deleteCustomFieldAction(id: string): Promise<Result> {
     return { ok: true };
   });
   revalidatePath("/settings/fields");
+  return res;
+}
+
+// ---------------------------------------------------------------------------
+// Campaigns and outreach
+// ---------------------------------------------------------------------------
+export async function addToCampaignAction(
+  objectKey: string, campaignId: string,
+  target: { ids: string[] } | { filters: ViewFilter[]; logic: "and" | "or"; q?: string },
+): Promise<Result<{ added: number }>> {
+  if (objectKey !== "lead" && objectKey !== "contact") return { ok: false, error: "Only leads and contacts can join a campaign." };
+  if (!UUID.test(campaignId)) return { ok: false, error: "Pick a campaign." };
+  const obj = objectOf(objectKey);
+  const res = await run<{ added: number }>(async (tx, s) => {
+    let added: number;
+    if ("ids" in target) {
+      added = await addCampaignMembers(tx, campaignId, objectKey, { ids: target.ids.filter((i) => UUID.test(i)) });
+    } else {
+      const parts = [sql`true`];
+      const where = compileWhere(obj, await getFields(tx, obj), target.filters, target.logic, { userId: s.userId });
+      if (where) parts.push(sql`(${where})`);
+      const search = target.q ? compileSearch(obj, target.q) : null;
+      if (search) parts.push(search);
+      added = await addCampaignMembers(tx, campaignId, objectKey, { where: sql.join(parts, sql` and `) });
+    }
+    return { ok: true, added };
+  });
+  revalidatePath(`/campaigns/${campaignId}`);
+  return res;
+}
+
+export async function setMemberStatusAction(campaignId: string, memberIds: string[], status: string): Promise<Result<{ count: number }>> {
+  if (!MEMBER_STATUS_VALUES.includes(status as MemberStatus)) return { ok: false, error: "Unknown status." };
+  const res = await run<{ count: number }>(async (tx) => ({
+    ok: true, count: await setMemberStatus(tx, memberIds.filter((i) => UUID.test(i)), status as MemberStatus),
+  }));
+  revalidatePath(`/campaigns/${campaignId}`);
+  return res;
+}
+
+export async function removeMembersAction(campaignId: string, memberIds: string[]): Promise<Result<{ count: number }>> {
+  const res = await run<{ count: number }>(async (tx) => ({ ok: true, count: await removeMembers(tx, memberIds.filter((i) => UUID.test(i))) }));
+  revalidatePath(`/campaigns/${campaignId}`);
+  return res;
+}
+
+// ---------------------------------------------------------------------------
+// Boards
+// ---------------------------------------------------------------------------
+export async function moveCardAction(objectKey: "opportunity" | "lead", id: string, value: string): Promise<Result> {
+  if (objectKey !== "opportunity" && objectKey !== "lead") return { ok: false, error: "Unknown board." };
+  const field = objectKey === "opportunity" ? "stage" : "status";
+  if (objectKey === "lead" && value === "converted") return { ok: false, error: "Use Convert on the lead to turn it into a deal." };
+  const res = await updateRecordAction(objectKey, id, { [field]: value });
+  revalidatePath(objectKey === "opportunity" ? "/pipeline" : "/pipeline/leads");
   return res;
 }

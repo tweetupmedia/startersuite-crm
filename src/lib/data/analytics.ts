@@ -7,7 +7,7 @@ import { RANGES, type RangeKey } from "./ranges";
 
 export { RANGES, type RangeKey };
 
-function rangeBounds(range: RangeKey) {
+export function rangeBounds(range: RangeKey) {
   switch (range) {
     case "this_quarter": return sql`date_trunc('quarter', current_date)::date, (date_trunc('quarter', current_date) + interval '3 months - 1 day')::date`;
     case "this_year": return sql`date_trunc('year', current_date)::date, (date_trunc('year', current_date) + interval '1 year - 1 day')::date`;
@@ -206,6 +206,9 @@ export async function getHomeSummary(tx: Tx, userId: string) {
       from opportunities where owner_id = ${userId}::uuid`);
   const [leadsNew] = await tx.execute<{ n: string }>(sql`select count(*) as n from leads where owner_id = ${userId}::uuid and status in ('new','working')`);
   const [casesOpen] = await tx.execute<{ n: string }>(sql`select count(*) as n from cases where status not in ('resolved','closed')`);
+  const [campaignsLive] = await tx.execute<{ n: string; replies: string }>(sql`
+    select (select count(*) from campaigns where status = 'active') as n,
+           (select count(*) from campaign_members where status in ('replied','meeting') and responded_at > now() - interval '7 days') as replies`);
   const closing = await tx.execute<Record<string, unknown>>(sql`
     select o.id, o.name, o.amount, o.close_date, o.stage::text as stage, a.name as account_name
       from opportunities o join accounts a on a.id = o.account_id
@@ -221,6 +224,7 @@ export async function getHomeSummary(tx: Tx, userId: string) {
     })),
     openAmount: n(mine.open_amount), openCount: n(mine.open_count), wonQtd: n(mine.won_qtd), overdue: n(mine.overdue),
     leadsToWork: n(leadsNew.n), openCases: n(casesOpen.n),
+    activeCampaigns: n(campaignsLive.n), repliesThisWeek: n(campaignsLive.replies),
     closing: closing.map((c) => ({
       id: String(c.id), name: String(c.name), amount: n(c.amount), stage: String(c.stage), accountName: String(c.account_name),
       closeDate: String(c.close_date).slice(0, 10),
