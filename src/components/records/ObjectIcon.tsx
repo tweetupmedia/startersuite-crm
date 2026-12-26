@@ -1,4 +1,4 @@
-import { Building2, Contact, Target, Briefcase, Package, BookOpen, LifeBuoy } from "lucide-react";
+import { Building2, Contact, Target, Briefcase, Package, BookOpen, LifeBuoy, Megaphone } from "lucide-react";
 import type { CrmObject } from "@/db/schema";
 import { cn } from "@/lib/cn";
 
@@ -10,6 +10,7 @@ const MAP: Record<CrmObject, { icon: typeof Building2; bg: string }> = {
   product: { icon: Package, bg: "bg-teal-600" },
   price_book: { icon: BookOpen, bg: "bg-cyan-600" },
   case: { icon: LifeBuoy, bg: "bg-rose-500" },
+  campaign: { icon: Megaphone, bg: "bg-pink-500" },
 };
 
 export function ObjectIcon({ object, size = 28, muted }: { object: CrmObject; size?: number; muted?: boolean }) {

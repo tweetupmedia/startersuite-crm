@@ -78,3 +78,37 @@ export function ForecastStack({ data }: { data: { label: string; closed: number;
     </ResponsiveContainer>
   );
 }
+
+function CountTooltip({ active, payload, label }: { active?: boolean; payload?: { name: string; value: number; color: string }[]; label?: string }) {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="rounded-md border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg">
+      <p className="mb-1 font-semibold text-slate-800">{label}</p>
+      {payload.map((p) => (
+        <p key={p.name} className="flex items-center justify-between gap-4 text-slate-600">
+          <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ background: p.color }} />{p.name}</span>
+          <span className="font-medium tabular text-slate-800">{p.value.toLocaleString()}</span>
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** New leads per month, split by whether a campaign produced them, with conversions as a line. */
+export function LeadTrend({ data }: { data: { label: string; leads: number; fromCampaigns: number; converted: number }[] }) {
+  const rows = data.map((d) => ({ ...d, other: d.leads - d.fromCampaigns }));
+  return (
+    <ResponsiveContainer width="100%" height={260}>
+      <BarChart data={rows} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+        <CartesianGrid stroke={GRID} vertical={false} />
+        <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={{ stroke: "#cbd5e1" }} />
+        <YAxis allowDecimals={false} tick={AXIS} tickLine={false} axisLine={false} width={36} />
+        <Tooltip content={<CountTooltip />} cursor={{ fill: "#f1f5f9" }} />
+        <Legend itemSorter={null} wrapperStyle={{ fontSize: 12, color: "#475569" }} />
+        <Bar dataKey="fromCampaigns" name="From campaigns" stackId="l" fill={SERIES[0]} />
+        <Bar dataKey="other" name="Other leads" stackId="l" fill={SERIES[2]} radius={[3, 3, 0, 0]} />
+        <Bar dataKey="converted" name="Converted" fill={SERIES[1]} radius={[3, 3, 0, 0]} />
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}

@@ -1,6 +1,12 @@
 # StarterSuite CRM
 
-A multi-tenant CRM for startups: a relational data graph of Accounts, Contacts, Leads, Opportunities, Products, Price Books, Cases and Activities, with metadata-driven list views, a three-column record workspace and revenue analytics.
+A CRM for startups: a relational data graph of Accounts, Contacts, Leads, Opportunities, Campaigns, Products, Price Books, Cases and Activities, with metadata-driven list views, a three-column record workspace, a pipeline board, marketing attribution and revenue analytics.
+
+**Direction:** the CRM is first an internal tool for our own sales and marketing team, and will be adapted for clients later. It runs as one workspace; the multi-tenant groundwork (organization ids, row-level security) stays in place so the client edition doesn't need a rewrite.
+
+| Pipeline board | Campaign outreach | What Converts |
+| --- | --- | --- |
+| ![Pipeline](docs/screenshots/pipeline.png) | ![Campaign](docs/screenshots/campaign.png) | ![Marketing report](docs/screenshots/marketing.png) |
 
 ![List view](docs/screenshots/list-view.png)
 
@@ -33,6 +39,25 @@ The demo has no login. Use the user menu in the top-right to switch between seed
 | `npm run db:seed` | Wipes and reseeds the two demo tenants (deterministic) |
 | `npm test` | Filter compiler + validation unit tests, and RLS / trigger integration tests |
 | `npm run lint` | Type-check |
+
+## Sales
+
+- **Pipeline board** (`/pipeline`): one column per stage with count, total and weighted total. Drag a card to change its stage; stage defaults and the follow-up task trigger apply exactly as on the record page. Overdue close dates show in red. Filter by owner, search, show all closed deals. A **lead board** (`/pipeline/leads`) does the same for lead status; converting still goes through Convert on the lead.
+- **Lead capture** (`POST /api/v1/leads`, setup at Setup → Lead capture): website forms and tools like Zapier create leads. A repeat email adds a note to the existing lead or contact instead of a duplicate. Submissions can name a `campaign` (or `utm_campaign`) for attribution.
+
+| Env var | Purpose |
+| --- | --- |
+| `LEAD_CAPTURE_ORG_SLUG` | Organization that receives captured leads (our workspace) |
+| `LEAD_CAPTURE_API_KEY` | Bearer key for server-to-server calls |
+| `LEAD_CAPTURE_ALLOWED_ORIGINS` | Comma-separated origins whose browser forms are accepted without the key |
+
+With Vercel Authentication on, the endpoint also needs a deployment protection exception (or a protection bypass) to be reachable from the website.
+
+## Marketing
+
+- **Campaigns** (`/campaigns`): channel, status, dates, budget, actual cost, expected revenue. Each campaign tracks its **outreach**: leads and contacts as members with a status (Targeted, Sent, Opened, Replied, Meeting booked, Unsubscribed, Bounced). Add people from any Leads or Contacts list (select rows, or "Add all" for everything in the current view); update statuses one by one or in bulk.
+- **Attribution:** leads and opportunities carry a Source Campaign. Converting a lead carries it to the new opportunity. A lead created with a campaign also becomes a responded member of it.
+- **What Converts** (`/marketing`): per campaign, people reached, response rate, leads, conversions, deals, pipeline, won revenue, spend, cost per lead and return; a lead-source funnel (lead to qualified to converted to won); and new leads by month.
 
 ## Importing from Apollo.io
 

@@ -94,13 +94,65 @@ export const CASE_STATUSES: Option[] = [
 
 const INDUSTRIES = ["Software", "Fintech", "Healthcare", "E-commerce", "Education", "Media", "Manufacturing", "Logistics", "Climate", "Consulting"]
   .map((i) => opt(i, i));
-const LEAD_SOURCES = ["Website", "Referral", "Outbound", "Event", "Partner", "Paid Ads", "Webinar", "Product Signup"].map((s) => opt(s, s));
+export const LEAD_SOURCES = ["Website", "Referral", "Outbound", "Event", "Partner", "Paid Ads", "Webinar", "Product Signup"].map((s) => opt(s, s));
+
+export const CAMPAIGN_STATUSES: Option[] = [
+  opt("planned", "Planned", "gray"),
+  opt("active", "Active", "green"),
+  opt("paused", "Paused", "amber"),
+  opt("completed", "Completed", "blue"),
+];
+
+export const CAMPAIGN_CHANNELS: Option[] = ["Cold Email", "LinkedIn", "Content", "Webinar", "Event", "Paid Ads", "Referral", "Partner", "Website"]
+  .map((c) => opt(c, c));
+
+export const MEMBER_STATUSES: Option[] = [
+  opt("targeted", "Targeted", "gray"),
+  opt("sent", "Sent", "blue"),
+  opt("opened", "Opened", "violet"),
+  opt("replied", "Replied", "green"),
+  opt("meeting", "Meeting booked", "teal"),
+  opt("unsubscribed", "Unsubscribed", "amber"),
+  opt("bounced", "Bounced", "red"),
+];
+
+const campaignRef = (group: string): FieldDef => ({
+  key: "campaignId", col: "campaign_id", label: "Source Campaign", type: "reference", reference: "campaign", group,
+});
 
 const owner: FieldDef = { key: "ownerId", col: "owner_id", label: "Owner", type: "user", group: "System" };
 const createdAt: FieldDef = { key: "createdAt", col: "created_at", label: "Created", type: "datetime", readOnly: true, group: "System" };
 const updatedAt: FieldDef = { key: "updatedAt", col: "updated_at", label: "Last Modified", type: "datetime", readOnly: true, group: "System", hideInList: false };
 
+const CAMPAIGN: ObjectDef = {
+  key: "campaign", slug: "campaigns", table: "campaigns", label: "Campaign", plural: "Campaigns",
+  nameSql: "t.name", nameFields: ["name"],
+  groups: ["About", "Budget", "Custom Properties", "System"],
+  fields: [
+    { key: "name", col: "name", label: "Campaign Name", type: "text", required: true, group: "About" },
+    { key: "channel", col: "channel", label: "Channel", type: "picklist", group: "About", options: CAMPAIGN_CHANNELS },
+    { key: "status", col: "status", label: "Status", type: "picklist", group: "About", options: CAMPAIGN_STATUSES },
+    { key: "startDate", col: "start_date", label: "Start Date", type: "date", group: "About" },
+    { key: "endDate", col: "end_date", label: "End Date", type: "date", group: "About" },
+    { key: "description", col: "description", label: "Description", type: "textarea", group: "About", hideInList: true },
+    { key: "budget", col: "budget", label: "Budget", type: "currency", group: "Budget" },
+    { key: "actualCost", col: "actual_cost", label: "Actual Cost", type: "currency", group: "Budget", helpText: "What was spent. Cost per lead and return use this, or the budget when it's empty." },
+    { key: "expectedRevenue", col: "expected_revenue", label: "Expected Revenue", type: "currency", group: "Budget", hideInList: true },
+    owner, createdAt, updatedAt,
+  ],
+  defaultColumns: ["name", "channel", "status", "startDate", "endDate", "budget", "ownerId"],
+  searchCols: ["name"],
+  highlights: ["channel", "status", "startDate", "budget"],
+  path: { field: "status", closedValues: ["completed"] },
+  related: [
+    { key: "leads", title: "Leads from this campaign", object: "lead", fkCol: "campaign_id", fkField: "campaignId", columns: ["company", "status"] },
+    { key: "opportunities", title: "Opportunities from this campaign", object: "opportunity", fkCol: "campaign_id", fkField: "campaignId", columns: ["stage", "amount"] },
+  ],
+  defaultSort: { field: "startDate", dir: "desc" },
+};
+
 export const OBJECTS: Record<CrmObject, ObjectDef> = {
+
   account: {
     key: "account", slug: "accounts", table: "accounts", label: "Account", plural: "Accounts",
     nameSql: "t.name", nameFields: ["name"],
@@ -183,6 +235,7 @@ export const OBJECTS: Record<CrmObject, ObjectDef> = {
       { key: "status", col: "status", label: "Lead Status", type: "picklist", group: "Qualification", options: LEAD_STATUSES },
       { key: "rating", col: "rating", label: "Rating", type: "picklist", group: "Qualification", options: [opt("hot", "Hot", "red"), opt("warm", "Warm", "amber"), opt("cold", "Cold", "blue")] },
       { key: "source", col: "source", label: "Lead Source", type: "picklist", group: "Qualification", options: LEAD_SOURCES },
+      campaignRef("Qualification"),
       { key: "annualRevenue", col: "annual_revenue", label: "Annual Revenue", type: "currency", group: "Qualification", hideInList: true },
       { key: "employees", col: "employees", label: "Employees", type: "number", group: "Qualification", hideInList: true },
       { key: "description", col: "description", label: "Description", type: "textarea", group: "Qualification", hideInList: true },
@@ -211,6 +264,7 @@ export const OBJECTS: Record<CrmObject, ObjectDef> = {
       { key: "primaryContactId", col: "primary_contact_id", label: "Primary Contact", type: "reference", reference: "contact", group: "About", hideInList: true },
       { key: "type", col: "type", label: "Type", type: "picklist", group: "About", options: [opt("New Business", "New Business"), opt("Expansion", "Expansion"), opt("Renewal", "Renewal")] },
       { key: "leadSource", col: "lead_source", label: "Lead Source", type: "picklist", group: "About", options: LEAD_SOURCES, hideInList: true },
+      { ...campaignRef("About"), hideInList: true },
       { key: "nextStep", col: "next_step", label: "Next Step", type: "text", group: "About", hideInList: true },
       { key: "description", col: "description", label: "Description", type: "textarea", group: "About", hideInList: true },
       { key: "stage", col: "stage", label: "Stage", type: "picklist", group: "Forecast", options: OPPORTUNITY_STAGES },
@@ -300,6 +354,7 @@ export const OBJECTS: Record<CrmObject, ObjectDef> = {
     activityCol: "case_id",
     defaultSort: { field: "createdAt", dir: "desc" },
   },
+  campaign: CAMPAIGN,
 };
 
 export const OBJECT_LIST = Object.values(OBJECTS);

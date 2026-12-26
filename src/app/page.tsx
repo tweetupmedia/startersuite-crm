@@ -25,11 +25,11 @@ export default async function HomePage() {
   const stageField = OBJECTS.opportunity.fields.find((f) => f.key === "stage")!;
   const first = session.userName.split(" ")[0];
   const tiles = [
-    { label: "My open pipeline", value: fmtCurrency(summary.openAmount), sub: `${summary.openCount} deals`, href: "/opportunities?view=mine" },
+    { label: "My open pipeline", value: fmtCurrency(summary.openAmount), sub: `${summary.openCount} deals`, href: "/pipeline" },
     { label: "Won this quarter", value: fmtCurrency(summary.wonQtd), sub: "closed won, my deals", href: "/analytics?range=this_quarter" },
     { label: "Past close date", value: String(summary.overdue), sub: "open deals to update", href: "/opportunities?view=mine" },
     { label: "Leads to work", value: String(summary.leadsToWork), sub: "new or working", href: "/leads?view=mine" },
-    { label: "Open cases", value: String(summary.openCases), sub: "across the team", href: "/cases" },
+    { label: "Active campaigns", value: String(summary.activeCampaigns), sub: `${summary.repliesThisWeek} replies in the last 7 days`, href: "/campaigns" },
   ];
   return (
     <div className="space-y-4 p-5">

@@ -19,8 +19,10 @@ export const caseStatus = pgEnum("case_status", ["new", "open", "pending", "esca
 export const casePriority = pgEnum("case_priority", ["low", "medium", "high", "urgent"]);
 export const activityType = pgEnum("activity_type", ["email", "call", "event", "task", "note"]);
 export const activityStatus = pgEnum("activity_status", ["open", "completed", "cancelled"]);
-export const crmObject = pgEnum("crm_object", ["account", "contact", "lead", "opportunity", "product", "price_book", "case"]);
+export const crmObject = pgEnum("crm_object", ["account", "contact", "lead", "opportunity", "product", "price_book", "case", "campaign"]);
 export const customFieldType = pgEnum("custom_field_type", ["text", "textarea", "number", "currency", "percent", "date", "boolean", "picklist", "url", "email"]);
+export const campaignStatus = pgEnum("campaign_status", ["planned", "active", "paused", "completed"]);
+export const campaignMemberStatus = pgEnum("campaign_member_status", ["targeted", "sent", "opened", "replied", "meeting", "unsubscribed", "bounced"]);
 export const viewVisibility = pgEnum("view_visibility", ["personal", "shared"]);
 
 export type CustomFields = Record<string, string | number | boolean | null>;
@@ -146,6 +148,7 @@ export const opportunities = pgTable("opportunities", {
   leadSource: text("lead_source"),
   nextStep: text("next_step"),
   description: text("description"),
+  campaignId: uuid("campaign_id"),
   closedAt: ts("closed_at"),
   ownerId: uuid("owner_id"),
   customFields: custom(),
@@ -191,6 +194,7 @@ export const leads = pgTable("leads", {
   convertedAccountId: uuid("converted_account_id"),
   convertedContactId: uuid("converted_contact_id"),
   convertedOpportunityId: uuid("converted_opportunity_id"),
+  campaignId: uuid("campaign_id"),
   customFields: custom(),
   createdBy: uuid("created_by"),
   createdAt: ts("created_at").notNull().defaultNow(),
@@ -213,6 +217,38 @@ export const cases = pgTable("cases", {
   ownerId: uuid("owner_id"),
   customFields: custom(),
   createdBy: uuid("created_by"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+export const campaigns = pgTable("campaigns", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  organizationId: tenant(),
+  name: text("name").notNull(),
+  channel: text("channel"),
+  status: campaignStatus("status").notNull().default("planned"),
+  startDate: date("start_date", { mode: "string" }),
+  endDate: date("end_date", { mode: "string" }),
+  budget: money("budget"),
+  actualCost: money("actual_cost"),
+  expectedRevenue: money("expected_revenue"),
+  description: text("description"),
+  ownerId: uuid("owner_id"),
+  customFields: custom(),
+  createdBy: uuid("created_by"),
+  createdAt: ts("created_at").notNull().defaultNow(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+export const campaignMembers = pgTable("campaign_members", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  organizationId: tenant(),
+  campaignId: uuid("campaign_id").notNull(),
+  leadId: uuid("lead_id"),
+  contactId: uuid("contact_id"),
+  status: campaignMemberStatus("status").notNull().default("targeted"),
+  respondedAt: ts("responded_at"),
+  lastTouchAt: ts("last_touch_at"),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
