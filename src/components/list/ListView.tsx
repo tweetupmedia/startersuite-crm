@@ -132,16 +132,18 @@ export function ListView(props: {
 
   const canCampaign = !!props.campaigns;
   const addToCampaign = props.campaigns?.find((c) => c.id === props.addTo) ?? null;
+  const addToCampaignWith = (campaign: { id: string; name: string }, target: Parameters<typeof addToCampaignAction>[2]) =>
+    start(async () => {
+      const r = await addToCampaignAction(objectKey, campaign.id, target);
+      setNotice(r.ok
+        ? `Added ${r.added.toLocaleString()} to ${campaign.name}. People already in it were skipped.${r.unsubscribed ? ` Unsubscribed and not added: ${r.unsubscribed.toLocaleString()}.` : ""}`
+        : r.error);
+      setSelection({});
+      router.refresh();
+    });
   const addAllMatching = (campaign: { id: string; name: string }) =>
-    bulk(async () => {
-      const r = await addToCampaignAction(objectKey, campaign.id, { filters: current.filters, logic: current.logic, q: props.q });
-      return r.ok ? { ok: true, count: r.added } : r;
-    }, `Added everyone in this view to ${campaign.name} (people already in it were skipped).`);
-  const addSelected = (campaign: { id: string; name: string }) =>
-    bulk(async () => {
-      const r = await addToCampaignAction(objectKey, campaign.id, { ids: selectedIds });
-      return r.ok ? { ok: true, count: r.added } : r;
-    }, `Added ${selectedIds.length} to ${campaign.name}.`);
+    addToCampaignWith(campaign, { filters: current.filters, logic: current.logic, q: props.q });
+  const addSelected = (campaign: { id: string; name: string }) => addToCampaignWith(campaign, { ids: selectedIds });
 
   const bulk = (fn: () => Promise<{ ok: boolean; error?: string; count?: number }>, done: string) =>
     start(async () => {

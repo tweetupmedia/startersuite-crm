@@ -130,6 +130,17 @@ export async function createActivity(tx: Tx, obj: ObjectDef, recordId: string, a
 // ---------------------------------------------------------------------------
 // Lead conversion: Lead -> Account + Contact + (optional) Opportunity, atomically.
 // ---------------------------------------------------------------------------
+/** Contact emails are unique, so a lead whose email is already a contact converts into that contact. */
+export async function findContactForLead(tx: Tx, leadId: string) {
+  const [c] = await tx.execute<{ id: string; name: string; account_id: string | null; account_name: string | null }>(sql`
+    select c.id, concat_ws(' ', c.first_name, c.last_name) as name, a.id as account_id, a.name as account_name
+      from leads l
+      join contacts c on c.organization_id = l.organization_id and c.email = l.email
+      left join accounts a on a.organization_id = c.organization_id and a.id = c.account_id
+     where l.id = ${leadId}::uuid`);
+  return c ? { id: c.id, name: c.name, accountId: c.account_id, accountName: c.account_name } : null;
+}
+
 export async function convertLead(
   tx: Tx,
   leadId: string,
@@ -150,7 +161,16 @@ export async function convertLead(
       returning id`);
     accountId = acc.id;
   }
-  const [contact] = await tx.execute<{ id: string }>(sql`
+  const existing = await findContactForLead(tx, leadId);
+  const [contact] = existing
+    // Fill gaps only: what the team already recorded on the contact wins.
+    ? await tx.execute<{ id: string }>(sql`
+        update contacts set account_id = coalesce(account_id, ${accountId}::uuid),
+               phone = coalesce(phone, ${lead.phone}), title = coalesce(title, ${lead.title}),
+               mailing_city = coalesce(mailing_city, ${lead.city}), mailing_country = coalesce(mailing_country, ${lead.country}),
+               lifecycle_stage = greatest(lifecycle_stage, ${opts.createOpportunity ? "opportunity" : "sql"}::lifecycle_stage)
+         where id = ${existing.id}::uuid returning id`)
+    : await tx.execute<{ id: string }>(sql`
     insert into contacts (organization_id, account_id, first_name, last_name, email, phone, title, mailing_city, mailing_country,
                           lifecycle_stage, owner_id, created_by)
     values (app_current_org(), ${accountId}::uuid, ${lead.first_name}, ${lead.last_name}, ${lead.email}, ${lead.phone}, ${lead.title},

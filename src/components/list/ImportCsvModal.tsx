@@ -7,6 +7,7 @@ import { FileUp } from "lucide-react";
 import type { CrmObject } from "@/db/schema";
 import { OBJECTS, type FieldDef } from "@/lib/objects";
 import { importCsvAction } from "@/app/actions";
+import { splitBatches } from "@/lib/import/batches";
 import { Button, Modal, Select } from "@/components/ui";
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -20,11 +21,12 @@ export function ImportCsvModal({ object, fields, open, onClose }: { object: CrmO
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [result, setResult] = useState<{ created: number; failed: { row: number; message: string }[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(0);
   const [pending, start] = useTransition();
 
   const importable = fields.filter((f) => !f.readOnly && f.col !== "__name" && f.type !== "reference");
 
-  const reset = () => { setRows([]); setHeaders([]); setMapping({}); setResult(null); setError(null); };
+  const reset = () => { setRows([]); setHeaders([]); setMapping({}); setResult(null); setError(null); setDone(0); };
 
   const onFile = (file: File) => {
     Papa.parse<Record<string, string>>(file, {
@@ -51,9 +53,26 @@ export function ImportCsvModal({ object, fields, open, onClose }: { object: CrmO
       for (const [h, key] of Object.entries(mapping)) if (key) out[key] = r[h];
       return out;
     });
-    const res = await importCsvAction(object, mapped);
-    if (!res.ok) setError(res.error);
-    else { setResult({ created: res.created, failed: res.failed }); router.refresh(); }
+    setError(null);
+    setDone(0);
+    let created = 0, sent = 0, problem: string | null = null;
+    const failed: { row: number; message: string }[] = [];
+    for (const batch of splitBatches(mapped)) {
+      try {
+        const res = await importCsvAction(object, batch, sent);
+        if (!res.ok) { problem = res.error; break; }
+        created += res.created;
+        failed.push(...res.failed);
+      } catch {
+        problem = "The connection was interrupted.";
+        break;
+      }
+      sent += batch.length;
+      setDone(sent);
+    }
+    // Rows already sent are saved, so say where it stopped rather than inviting a full retry.
+    if (problem) setError(sent ? `${problem} The import stopped after row ${sent + 1} of the file; check the list before importing the rest.` : problem);
+    if (!problem || sent) { setResult({ created, failed }); router.refresh(); }
   });
 
   const missingRequired = importable.filter((f) => f.required && !Object.values(mapping).includes(f.key));
@@ -63,7 +82,7 @@ export function ImportCsvModal({ object, fields, open, onClose }: { object: CrmO
       footer={result ? <Button variant="primary" onClick={() => { reset(); onClose(); }}>Done</Button> : <>
         <Button onClick={() => { reset(); onClose(); }}>Cancel</Button>
         <Button variant="primary" disabled={!rows.length || pending || missingRequired.length > 0} onClick={run}>
-          {pending ? "Importing…" : `Import ${rows.length || ""} rows`}
+          {pending ? `Importing… ${done.toLocaleString()} of ${rows.length.toLocaleString()}` : `Import ${rows.length || ""} rows`}
         </Button>
       </>}>
       {error && <div className="mb-3 rounded-md bg-rose-50 px-3 py-2 text-[13px] text-rose-700">{error}</div>}

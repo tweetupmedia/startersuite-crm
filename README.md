@@ -55,7 +55,7 @@ With Vercel Authentication on, the endpoint also needs a deployment protection e
 
 ## Marketing
 
-- **Campaigns** (`/campaigns`): channel, status, dates, budget, actual cost, expected revenue. Each campaign tracks its **outreach**: leads and contacts as members with a status (Targeted, Sent, Opened, Replied, Meeting booked, Unsubscribed, Bounced). Add people from any Leads or Contacts list (select rows, or "Add all" for everything in the current view); update statuses one by one or in bulk.
+- **Campaigns** (`/campaigns`): channel, status, dates, budget, actual cost, expected revenue. Each campaign tracks its **outreach**: leads and contacts as members with a status (Targeted, Sent, Opened, Replied, Meeting booked, Unsubscribed, Bounced). Add people from any Leads or Contacts list (select rows, or "Add all" for everything in the current view); update statuses one by one or in bulk. People who unsubscribed from any campaign, or in Apollo, are left out when you add a list.
 - **Attribution:** leads and opportunities carry a Source Campaign. Converting a lead carries it to the new opportunity. A lead created with a campaign also becomes a responded member of it.
 - **What Converts** (`/marketing`): per campaign, people reached, response rate, leads, conversions, deals, pipeline, won revenue, spend, cost per lead and return; a lead-source funnel (lead to qualified to converted to won); and new leads by month.
 
@@ -104,7 +104,7 @@ Organization ─┬─ User
 
 - **Activities** use real nullable FK columns per parent (with a `num_nonnulls >= 1` check) instead of an unenforceable `(related_type, related_id)` pair. Account timelines roll up activity from their contacts, opportunities and cases.
 - **Custom fields** live in a `custom_fields JSONB` column on every object, described by `custom_field_definitions`. A trigger rejects unknown keys and values whose type doesn't match (number, boolean, date, picklist options…). GIN indexes keep filtering fast.
-- **Triggers** maintain `updated_at`, stage defaults (probability, forecast category, `closed_at`), the **line-item → opportunity amount rollup**, case/task closure timestamps, and a workflow rule: **when an opportunity changes stage, a follow-up task is created**.
+- **Triggers** maintain `updated_at`, stage defaults (probability, forecast category, `closed_at`, and close date set to today when a deal closes), the **line-item → opportunity amount rollup**, case/task closure timestamps, and a workflow rule: **when an opportunity changes stage, a follow-up task is created**.
 
 ### Metadata-driven UI (`src/lib/objects.ts`)
 
@@ -115,7 +115,7 @@ Each object is described once: fields, types, picklists, groups, default columns
 - Built-in views (All, My, New This Week, Recently Viewed) plus saved **personal or shared** views with filters, AND/OR logic, columns, sort and pinning.
 - Filter, sort, search, columns and paging live in the URL, so any state is shareable; unsaved edits show as **Modified** with Save / Save as new / Reset.
 - `src/lib/query/compile.ts` compiles filters to parameterized SQL. Column names come only from metadata; values are always bound parameters.
-- Bulk actions (change owner, delete), CSV import with column mapping and per-row error reporting (each row runs in its own savepoint).
+- Bulk actions (change owner, delete), CSV import with column mapping and per-row error reporting (sent in small batches; each row runs in its own savepoint).
 
 ### Record workspace
 

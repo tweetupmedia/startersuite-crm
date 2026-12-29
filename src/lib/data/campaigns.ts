@@ -67,24 +67,43 @@ export async function getCampaignMembers(tx: Tx, campaignId: string, opts: { sta
 /**
  * Adds leads or contacts to a campaign. `source` is either explicit ids or a
  * SQL condition over the object's table (alias `t`) for "everything in this view".
- * Existing members keep their status. Returns how many were newly added.
+ * Existing members keep their status. Anyone who unsubscribed from an earlier
+ * campaign (as this record or another with the same email), or in Apollo, is left out.
  */
 export async function addCampaignMembers(
   tx: Tx, campaignId: string, kind: "lead" | "contact", source: { ids: string[] } | { where: SQL },
-): Promise<number> {
+): Promise<{ added: number; unsubscribed: number }> {
   const table = kind === "lead" ? sql.raw("leads") : sql.raw("contacts");
   const col = kind === "lead" ? sql.raw("lead_id") : sql.raw("contact_id");
   const cond = "ids" in source
     ? (source.ids.length ? sql`t.id in (${sql.join(source.ids.map((i) => sql`${i}::uuid`), sql`, `)})` : sql`false`)
     : source.where;
-  const rows = await tx.execute<{ id: string }>(sql`
-    insert into campaign_members (organization_id, campaign_id, ${col}, status)
-    select t.organization_id, c.id, t.id, 'targeted'
-      from ${table} t join campaigns c on c.organization_id = t.organization_id and c.id = ${campaignId}::uuid
-     where ${cond}
-    on conflict do nothing
-    returning id`);
-  return rows.length;
+  const [r] = await tx.execute<{ added: string; unsubscribed: string }>(sql`
+    with opted_out as (
+      select m.lead_id, m.contact_id, coalesce(l.email, c.email) as email
+        from campaign_members m
+        left join leads l on l.organization_id = m.organization_id and l.id = m.lead_id
+        left join contacts c on c.organization_id = m.organization_id and c.id = m.contact_id
+       where m.status = 'unsubscribed'
+      union all
+      select null, id, email from contacts where custom_fields ->> 'apollo_unsubscribed' = 'Yes'
+    ),
+    picked as (
+      select t.organization_id, c.id as campaign_id, t.id,
+             (t.id in (select ${col} from opted_out where ${col} is not null)
+              or coalesce(t.email in (select email from opted_out where email is not null), false)) as unsubscribed
+        from ${table} t join campaigns c on c.organization_id = t.organization_id and c.id = ${campaignId}::uuid
+       where (${cond})
+         and not exists (select 1 from campaign_members x where x.campaign_id = c.id and x.${col} = t.id)
+    ),
+    ins as (
+      insert into campaign_members (organization_id, campaign_id, ${col}, status)
+      select organization_id, campaign_id, id, 'targeted' from picked where not unsubscribed
+      on conflict do nothing
+      returning id
+    )
+    select (select count(*) from ins) as added, (select count(*) from picked where unsubscribed) as unsubscribed`);
+  return { added: Number(r.added), unsubscribed: Number(r.unsubscribed) };
 }
 
 export async function setMemberStatus(tx: Tx, memberIds: string[], status: MemberStatus) {
