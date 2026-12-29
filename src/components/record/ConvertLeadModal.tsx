@@ -1,8 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import { convertLeadAction } from "@/app/actions";
+import { useEffect, useState, useTransition } from "react";
+import { convertLeadAction, existingContactAction } from "@/app/actions";
 import { Button, Input, Label, Modal } from "@/components/ui";
 import { ReferencePicker } from "@/components/records/ReferencePicker";
 
@@ -15,8 +15,24 @@ export function ConvertLeadModal({ open, onClose, lead }: { open: boolean; onClo
   const [oppName, setOppName] = useState(`${lead.company ?? ""} - New Business`);
   const [amount, setAmount] = useState("");
   const [closeDate, setCloseDate] = useState(new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
+  const [contact, setContact] = useState<Awaited<ReturnType<typeof existingContactAction>>>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+
+  // Someone we already know: convert into that contact, and default to their account.
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    existingContactAction(lead.id).then((c) => {
+      if (!live) return;
+      setContact(c);
+      if (c?.accountId) {
+        setAccountMode("existing");
+        setExisting({ id: c.accountId, label: c.accountName });
+      }
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [open, lead.id]);
 
   const convert = () => start(async () => {
     if (accountMode === "existing" && !existing.id) return setError("Choose an account.");
@@ -46,7 +62,12 @@ export function ConvertLeadModal({ open, onClose, lead }: { open: boolean; onClo
         </section>
         <section className="space-y-1">
           <h3 className="font-semibold">Contact</h3>
-          <p className="text-slate-600">A contact will be created for {String(lead.firstName ?? "")} {String(lead.lastName ?? "")}. Logged activity moves to the new records.</p>
+          <p className="text-slate-600">
+            {contact
+              ? <>{contact.name} is already a contact{contact.accountName ? ` at ${contact.accountName}` : ""} with this email. The lead will be linked to that contact.</>
+              : <>A contact will be created for {String(lead.firstName ?? "")} {String(lead.lastName ?? "")}.</>}
+            {" "}Logged activity moves to the new records.
+          </p>
         </section>
         <section className="space-y-2">
           <label className="flex items-center gap-2 font-semibold"><input type="checkbox" className="accent-brand-600" checked={createOpp} onChange={(e) => setCreateOpp(e.target.checked)} />Create an opportunity</label>

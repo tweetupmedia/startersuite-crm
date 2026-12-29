@@ -9,7 +9,8 @@ import { getSession, encodeSession, SESSION_COOKIE, type Session } from "@/lib/s
 import { OBJECTS } from "@/lib/objects";
 import { insertRecord, updateRecord, deleteRecords, friendlyDbError } from "@/lib/data/mutations";
 import { getFields, lookupRecords } from "@/lib/data/records";
-import { addLineItem, convertLead, createActivity, removeLineItem, upsertPriceBookEntry, type NewActivity } from "@/lib/data/domain";
+import { addLineItem, convertLead, findContactForLead, createActivity, removeLineItem, upsertPriceBookEntry, type NewActivity } from "@/lib/data/domain";
+import { MAX_BATCH_ROWS } from "@/lib/import/batches";
 import { compileSearch, compileWhere } from "@/lib/query/compile";
 import { addCampaignMembers, removeMembers, setMemberStatus, MEMBER_STATUS_VALUES, type MemberStatus } from "@/lib/data/campaigns";
 
@@ -92,12 +93,15 @@ export async function deleteRecordsAction(objectKey: string, ids: string[]): Pro
   return res;
 }
 
-/** CSV import: each row is inserted in its own savepoint so one bad row doesn't sink the batch. */
+/**
+ * CSV import, one batch per call (see splitBatches): each row is inserted in its own
+ * savepoint so one bad row doesn't sink the batch. `offset` is how many rows came before.
+ */
 export async function importCsvAction(
-  objectKey: string, rows: Record<string, string>[],
+  objectKey: string, rows: Record<string, string>[], offset = 0,
 ): Promise<Result<{ created: number; failed: { row: number; message: string }[] }>> {
   const obj = objectOf(objectKey);
-  if (rows.length > 5000) return { ok: false, error: "Import up to 5,000 rows at a time." };
+  if (rows.length > MAX_BATCH_ROWS) return { ok: false, error: `Import up to ${MAX_BATCH_ROWS} rows per batch.` };
   const res = await run<{ created: number; failed: { row: number; message: string }[] }>(async (tx, s) => {
     let created = 0;
     const failed: { row: number; message: string }[] = [];
@@ -109,7 +113,7 @@ export async function importCsvAction(
         });
         created++;
       } catch (e) {
-        failed.push({ row: i + 2, message: friendlyDbError(e) }); // +2: header row and 1-based numbering
+        failed.push({ row: offset + i + 2, message: friendlyDbError(e) }); // +2: header row and 1-based numbering
       }
     }
     return { ok: true, created, failed };
@@ -194,6 +198,13 @@ export async function setActivityStatusAction(path: string, activityId: string, 
 // ---------------------------------------------------------------------------
 // Lead conversion
 // ---------------------------------------------------------------------------
+/** The contact that already has this lead's email, if any: converting links to it. */
+export async function existingContactAction(leadId: string) {
+  if (!UUID.test(leadId)) return null;
+  const s = await getSession();
+  return withTenant(s, (tx) => findContactForLead(tx, leadId));
+}
+
 export async function convertLeadAction(leadId: string, opts: {
   existingAccountId?: string | null; createOpportunity: boolean; opportunityName?: string; amount?: number | null; closeDate?: string;
 }): Promise<Result<{ accountId: string; contactId: string; opportunityId: string | null }>> {
@@ -286,23 +297,23 @@ export async function deleteCustomFieldAction(id: string): Promise<Result> {
 export async function addToCampaignAction(
   objectKey: string, campaignId: string,
   target: { ids: string[] } | { filters: ViewFilter[]; logic: "and" | "or"; q?: string },
-): Promise<Result<{ added: number }>> {
+): Promise<Result<{ added: number; unsubscribed: number }>> {
   if (objectKey !== "lead" && objectKey !== "contact") return { ok: false, error: "Only leads and contacts can join a campaign." };
   if (!UUID.test(campaignId)) return { ok: false, error: "Pick a campaign." };
   const obj = objectOf(objectKey);
-  const res = await run<{ added: number }>(async (tx, s) => {
-    let added: number;
+  const res = await run<{ added: number; unsubscribed: number }>(async (tx, s) => {
+    let r: { added: number; unsubscribed: number };
     if ("ids" in target) {
-      added = await addCampaignMembers(tx, campaignId, objectKey, { ids: target.ids.filter((i) => UUID.test(i)) });
+      r = await addCampaignMembers(tx, campaignId, objectKey, { ids: target.ids.filter((i) => UUID.test(i)) });
     } else {
       const parts = [sql`true`];
       const where = compileWhere(obj, await getFields(tx, obj), target.filters, target.logic, { userId: s.userId });
       if (where) parts.push(sql`(${where})`);
       const search = target.q ? compileSearch(obj, target.q) : null;
       if (search) parts.push(search);
-      added = await addCampaignMembers(tx, campaignId, objectKey, { where: sql.join(parts, sql` and `) });
+      r = await addCampaignMembers(tx, campaignId, objectKey, { where: sql.join(parts, sql` and `) });
     }
-    return { ok: true, added };
+    return { ok: true, ...r };
   });
   revalidatePath(`/campaigns/${campaignId}`);
   return res;
